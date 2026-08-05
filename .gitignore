@@ -1,0 +1,64 @@
+# Secrets & local config — NEVER commit
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+
+# Node
+node_modules/
+dist/
+build/
+.svelte-kit/
+.vite/
+
+# OS / editor
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Data / models / PHI — never track clinical data or model blobs
+*.sqlite
+*.db
+data/
+models/
+pgdata/
+*.wav
+*.m4a
+*.mp3
+transcripts/
+
+# Local-only compose port remaps (machine-specific)
+docker-compose.override.yml
+
+# LAN deploy secrets (slice D)
+.env.prod
+!.env.prod.example
+
+# Session audio and transcripts are never committed. Recorded session material belongs in the
+# retention model the application enforces, not in a git worktree — these rules are a backstop
+# for the case where a developer extracts audio into the tree while debugging.
+*.webm
+*.wav
+*.opus
+*.m4a
+*.mp3
+*.ogg
+*.flac
+
+# Public-mirror review sheets. `scripts/build-public-mirror.py` writes one BESIDE the snapshot
+# (never inside it, so it cannot be pushed) — this covers the case where one is generated here.
+REVIEW.md
+*-REVIEW.md

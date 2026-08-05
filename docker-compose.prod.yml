@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Tucuxi, Inc.
+#
+# STANDALONE prod compose for the LAN deployment (multi-user LAN slice D). Run ALONE:
+#   docker compose -f docker-compose.prod.yml up -d --build
+# NOT merged with docker-compose.yml (Compose merges ports additively and cannot REMOVE
+# the dev loopback bindings). Only `caddy` publishes host ports; every backend is
+# internal-only. Requires .env.prod (see .env.prod.example) -- the ${VAR:?...} entries
+# fail loudly if unset.
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: therapynotes
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-therapynotes}
+      POSTGRES_DB: therapynotes
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U therapynotes"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  gateway:
+    build: ./services/gateway
+    restart: unless-stopped
+    environment:
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-gemma4:12b-mlx}
+      OLLAMA_CLOUD_API_KEY: ${OLLAMA_CLOUD_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GATEWAY_ENCRYPTION_KEY: ${GATEWAY_ENCRYPTION_KEY:?set GATEWAY_ENCRYPTION_KEY in .env.prod}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes: ["gateway_data:/data"]
+
+  api:
+    build: ./services/api
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://therapynotes:${POSTGRES_PASSWORD:-therapynotes}@postgres:5432/therapynotes
+      GATEWAY_BASE_URL: http://gateway:8100
+      API_ENCRYPTION_KEY: ${API_ENCRYPTION_KEY:?set API_ENCRYPTION_KEY in .env.prod}
+      SESSION_COOKIE_SECURE: "true"
+    depends_on:
+      postgres: { condition: service_healthy }
+      gateway: { condition: service_started }
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    environment:
+      ORIGIN: https://${TN_HOSTNAME:?set TN_HOSTNAME in .env.prod}
+      API_INTERNAL_URL: http://api:8000
+    depends_on: [api]
+
+  transcription:
+    build: ./services/transcription
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [web]
+    ports: ["0.0.0.0:80:80", "0.0.0.0:443:443"]
+    environment:
+      TN_HOSTNAME: ${TN_HOSTNAME:?set TN_HOSTNAME in .env.prod}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  gateway_data:
+  caddy_data:
+  caddy_config:

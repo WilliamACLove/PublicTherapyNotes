@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Tucuxi, Inc.
+#
+# multi-user LAN slice D: TLS front door. Caddy's INTERNAL CA issues the cert for
+# $TN_HOSTNAME (install Caddy's root CA on each therapist Mac -> trusted padlock).
+{$TN_HOSTNAME} {
+	encode gzip
+	reverse_proxy web:3000
+	header Strict-Transport-Security "max-age=86400"
+	tls internal
+}

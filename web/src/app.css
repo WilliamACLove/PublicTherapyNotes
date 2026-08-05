@@ -1,0 +1,68 @@
+@import 'tailwindcss';
+
+/* Self-hosted (bundled) fonts — no runtime calls to a font CDN. This app's
+   whole premise is that nothing leaves the clinician's machine; that
+   includes typeface requests. */
+@import '@fontsource-variable/fraunces/wght.css';
+@import '@fontsource-variable/work-sans/wght.css';
+
+@theme {
+	--font-display: 'Fraunces Variable', ui-serif, Georgia, serif;
+	--font-sans: 'Work Sans Variable', ui-sans-serif, system-ui, sans-serif;
+
+	/* "Quiet clinical warmth" palette: warm paper instead of clinical white,
+	   a muted sage as the single calm accent, terracotta reserved for the
+	   rare moment that truly needs warmth/urgency (later tasks). */
+	--color-paper: #f7f4ee;
+	--color-panel: #fdfbf7;
+	--color-ink: #242220;
+	--color-ink-muted: #6b655c;
+	--color-ink-faint: #a49c8d;
+	--color-hairline: #e5dfd3;
+	--color-sage: #3f6259;
+	--color-sage-dark: #2e4a43;
+	--color-sage-soft: #eaf0ec;
+	--color-terracotta: #b5654a;
+	--color-terracotta-soft: #f6e6de;
+
+	/* Muted gold — the "supported, not word-for-word" middle state of the
+	   four-state trust pill (ADR-0005). Sits between sage (verified) and
+	   terracotta (needs review) without borrowing either's hue, so the
+	   three active states stay visually distinct at a glance. */
+	--color-ochre: #93711f;
+	--color-ochre-soft: #f4ecd6;
+}
+
+body {
+	background-color: var(--color-paper);
+	color: var(--color-ink);
+	font-family: var(--font-sans);
+}
+
+/* Mindmap Slice 5e: print the graph as a standalone page — client + date header, the graph svg
+   fit to the page, and the legend EXPANDED (so the tier markers are readable on paper) — with
+   the rest of the app (nav, control buttons) hidden. Covers both paper and browser Save-as-PDF.
+
+   Whole-branch fix (5e review): this block used to be a bare `@media print` that hid `body *`
+   unconditionally — a native Ctrl+P / Save-as-PDF on ANY other page (a signed note, the client
+   list, /about, or the mindmap in list view where the graph isn't mounted) printed BLANK. Every
+   rule is now scoped behind `html.printing-mindmap`, a marker class MindmapGraph.svelte's
+   printMap() adds only for the duration of its own window.print() call and always removes
+   afterward — so a print anywhere else (no class present) is completely unaffected. */
+.mindmap-print-only { display: none; }
+@media print {
+	/* hide everything, then reveal only the mindmap graph subtree */
+	html.printing-mindmap body * { visibility: hidden; }
+	html.printing-mindmap [data-testid='mindmap-graph'],
+	html.printing-mindmap [data-testid='mindmap-graph'] * { visibility: visible; }
+	html.printing-mindmap [data-testid='mindmap-graph'] { position: absolute; inset: 0; }
+	/* the graph svg fits the page; the legend prints expanded; controls are hidden */
+	html.printing-mindmap [data-testid='mindmap-graph'] svg { max-width: 100%; height: auto; }
+	html.printing-mindmap [data-testid='mindmap-graph'] button { display: none !important; }
+	html.printing-mindmap [data-testid='graph-legend'] { break-inside: avoid; }
+	/* belt-and-suspenders for (B): printMap() already forces `.open = true` on the legend
+	   <details> (the primary, testable fix) — this just guarantees the expanded content is
+	   visible in print even if something else raced the `open` attribute. */
+	html.printing-mindmap [data-testid='graph-legend'] > *:not(summary) { display: block !important; }
+	html.printing-mindmap .mindmap-print-only { display: block; visibility: visible; }
+}

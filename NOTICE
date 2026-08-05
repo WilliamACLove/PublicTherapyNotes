@@ -1,0 +1,11 @@
+TherapyNotes
+Copyright (c) 2026 Tucuxi, Inc.
+
+A locally-deployed psychotherapy documentation platform (services/api, services/gateway,
+services/transcription, web/).
+
+SPDX-License-Identifier: AGPL-3.0-or-later
+
+A commercial license — for anyone who wants to build a commercial or hosted product on this
+codebase without AGPL-3.0's network-copyleft obligations — is separately available from
+Tucuxi, Inc. Contact Tucuxi, Inc. for commercial licensing terms.

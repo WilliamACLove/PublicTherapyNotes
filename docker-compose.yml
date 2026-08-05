@@ -1,0 +1,101 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    # Survive a Docker daemon restart / host reboot. Without this the whole stack
+    # stays down until someone notices (it sat down for 20h on 2026-07-26 after a
+    # daemon restart). `unless-stopped` still honors a deliberate `docker compose stop`.
+    # docker-compose.prod.yml already sets this on every service.
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: therapynotes
+      POSTGRES_PASSWORD: therapynotes
+      POSTGRES_DB: therapynotes
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U therapynotes"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  gateway:
+    build: ./services/gateway
+    restart: unless-stopped
+    environment:
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-gemma4:12b-mlx}
+      # Cloud egress key (Tier 3, Ollama Cloud). Safe by default: empty ->
+      # Tier 3 is key-gated unavailable and cloud requests fail closed with
+      # provider_unavailable. Set OLLAMA_CLOUD_API_KEY in the host env (or the
+      # deployment's root .env) to enable direct-API cloud egress through the
+      # firewall. NOT the local-daemon device-key path (that would bypass the
+      # gateway firewall — the landmine; see ADR-0006 / spec D9).
+      OLLAMA_CLOUD_API_KEY: ${OLLAMA_CLOUD_API_KEY:-}
+      # Anthropic (Claude) egress key (Tier 4, Standard cloud). Safe by default:
+      # empty -> Tier 4 is key-gated unavailable and a claude-* request fails
+      # closed with provider_unavailable. Set ANTHROPIC_API_KEY in the host env
+      # (or the deployment's root .env) to enable direct-API Anthropic egress
+      # through the SAME firewall. Direct api.anthropic.com only (x-api-key), never
+      # the local daemon — the same landmine stance as the Ollama Cloud key.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # M1.1c.2 encrypted key persistence (optional). Set GATEWAY_ENCRYPTION_KEY (a Fernet key:
+      # `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`)
+      # in the host env / root .env to persist clinician-entered keys ENCRYPTED across restarts.
+      # Empty -> session-only in-memory (safe default). The key is a DEPLOYMENT secret; the
+      # encrypted file (gateway_data volume) is useless without it.
+      GATEWAY_ENCRYPTION_KEY: ${GATEWAY_ENCRYPTION_KEY:-}
+    ports: ["127.0.0.1:8100:8100"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes: ["gateway_data:/data"]
+
+  api:
+    build: ./services/api
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://therapynotes:therapynotes@postgres:5432/therapynotes
+      GATEWAY_BASE_URL: http://gateway:8100
+      TRANSCRIPTION_BASE_URL: http://transcription:8200
+      # PHI-at-rest column encryption (§D). Set API_ENCRYPTION_KEY (a Fernet key:
+      # `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`)
+      # in the host env / root .env to encrypt PHI columns at rest. Empty -> opt-in
+      # plaintext (safe-by-default, byte-identical to pre-slice). A DEPLOYMENT secret,
+      # SEPARATE from GATEWAY_ENCRYPTION_KEY. Enabling it on a DB with existing rows is a
+      # cutover: re-seed (encryption lands before real PHI). See services/api/app/crypto.py.
+      API_ENCRYPTION_KEY: ${API_ENCRYPTION_KEY:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+      gateway: { condition: service_started }
+      transcription: { condition: service_started }
+    ports: ["127.0.0.1:8000:8000"]
+
+  transcription:
+    build: ./services/transcription
+    restart: unless-stopped
+    ports: ["127.0.0.1:8200:8200"]
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    environment:
+      ORIGIN: http://localhost:3000
+      # The browser talks to /api; hooks.server.ts forwards /api/* -> api:8000/v1/*
+      # (prod parity with the dev vite proxy). See web/src/hooks.server.ts.
+      API_INTERNAL_URL: http://api:8000
+    depends_on: [api]
+    ports: ["127.0.0.1:3000:3000"]
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["local-ollama"]
+    # Only takes effect when the `local-ollama` profile is active (this machine runs
+    # Ollama on the host instead — the gateway points at host.docker.internal:11434).
+    # Set for uniformity so a fully-containerized deployment (e.g. a turnkey appliance
+    # box) survives a reboot without a follow-up fix.
+    restart: unless-stopped
+    ports: ["127.0.0.1:11434:11434"]
+    volumes: ["ollama:/root/.ollama"]
+
+volumes:
+  pgdata:
+  ollama:
+  gateway_data:

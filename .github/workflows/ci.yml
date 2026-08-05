@@ -1,0 +1,77 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: therapynotes
+          POSTGRES_PASSWORD: therapynotes
+          POSTGRES_DB: therapynotes_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U therapynotes" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://therapynotes:therapynotes@localhost:5432/therapynotes_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      # PIN ruff, and keep the version identical to every service's `dev` extra, so a
+      # contributor's local `ruff check` and this one cannot disagree. Unpinned, this installed
+      # whatever was newest; when 0.16 widened ruff's DEFAULT rule set, CI's first step began
+      # failing on 326 pre-existing style findings in a tree 0.15.12 called clean. Lint runs
+      # FIRST and a failed step skips the rest, so the release-blocking leak gate, P0-1, P0-2
+      # and both test suites silently did not run for four days. A floating linter is not a
+      # stricter gate; it is an intermittently absent one.
+      #
+      # 0.16's rules were adopted deliberately on 2026-08-04 (see docs/HONEST-STATE.md), and the
+      # rule set is now declared EXPLICITLY in each service's pyproject `[tool.ruff.lint] select`
+      # — so this pin controls the tool, and that config controls the contract. Bumping the
+      # version can no longer silently redefine what "clean" means.
+      - run: pip install ruff==0.16.1
+      # `scripts/` too: build-public-mirror.py decides what reaches the public repository, and
+      # it was unlinted until 2026-08-04 purely because nobody had listed the directory.
+      - run: ruff check services scripts
+      - run: cd services/gateway && pip install -e ".[dev]" && python -m pytest
+      - run: cd services/api && pip install -e ".[dev]" && python -m pytest
+      # P0-1 fabrication-adversarial gate (release-blocking): pure-Python, reuses the api
+      # editable install + dev deps; a regression here means a fabricated attribution could
+      # ship as verified. Runs from services/api so the app package resolves.
+      - run: cd services/api && python -m pytest ../../tests/fabrication_adversarial/
+      # P0-2 safety-recall gate (release-blocking): the deterministic lexicon floor must
+      # recall every labeled explicit safety statement; a regression means safety content
+      # could be silently dropped. Model-augmented recall on indirect phrasing is a separate
+      # on-hardware eval (docs/HONEST-STATE.md), not runnable in CI.
+      - run: cd services/api && python -m pytest ../../tests/safety_recall/
+  compose-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build -d postgres gateway api transcription web
+      - run: |
+          for i in $(seq 1 40); do
+            curl -fsS http://127.0.0.1:8000/health \
+              && curl -fsS http://127.0.0.1:8100/health \
+              && curl -fsS http://127.0.0.1:3000/ >/dev/null \
+              && break
+            sleep 3
+          done
+      - run: |
+          # Honest fail-closed at the gateway (boundary check). An egress request the
+          # anonymization firewall refuses returns 409 with a refusal reason — never a
+          # silent success. `provider:openai` at the default tier-1 floor is refused with
+          # reason "tier_floor". (This was a 501 before the firewall landed.)
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:8100/v1/infer \
+            -H 'content-type: application/json' -d '{"prompt":"x","provider":"openai"}')
+          echo "gateway egress-refusal status: $code"; test "$code" = "409"
+      - run: |
+          # THE ROUND-TRIP: browser path localhost:3000/api/clients -> web hook -> api /v1/clients.
+          # The api migrates on startup (entrypoint.sh) and guards /v1/clients with auth
+          # (multi-user LAN), so an UNAUTHENTICATED round-trip returns 401 — which still proves
+          # the full browser -> web-hook -> api path reached a migrated, running api.
+          code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3000/api/clients)
+          echo "round-trip status: $code"; test "$code" = "401"
