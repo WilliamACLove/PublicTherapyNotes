@@ -46,7 +46,7 @@ few terminal commands, but not that you know Docker or Ollama.
 ### 2. Clone and configure
 
 ```bash
-git clone <this-repo-url> TherapyNotes
+git clone https://github.com/WilliamACLove/PublicTherapyNotes.git TherapyNotes
 cd TherapyNotes
 cp .env.example .env
 ```
@@ -130,17 +130,34 @@ trusted local network over HTTPS, use the hardened production profile and follow
 - [`docs/DEVELOPMENT.md`](./docs/DEVELOPMENT.md) — onboarding: prerequisites, running the stack,
   running the test suites, and the architecture overview.
 - [`CONTRIBUTING.md`](./CONTRIBUTING.md) — how changes are proposed and the rules contributors honor.
-- [`docs/HONEST-STATE.md`](./docs/HONEST-STATE.md) — the authoritative record of what is actually
-  built versus scaffolded. Read it before building on anything.
-- [`PRD_Psychotherapy_Note_Platform.md`](./PRD_Psychotherapy_Note_Platform.md) — the canonical
-  product requirements.
+
+### What this public snapshot does not include
+
+The development repository carries a set of internal design records: `docs/HONEST-STATE.md` (the
+authoritative account of what is actually built versus scaffolded), `PRD_Psychotherapy_Note_Platform.md`
+(the canonical requirements), and an ADR series — ADR-0004 (licensing), ADR-0005 (the trust pill and
+ground truth), ADR-0006 (inference tiers and the local-daemon key). **They are not published here.**
+
+Source comments, `CONTRIBUTING.md`, and the test-suite READMEs cite them by name, so you will find
+references in this tree that resolve to nothing. That is a gap in what has been published, not a
+missing file in your clone, and it is worth stating plainly rather than letting you hunt for it.
+
+What those documents describe is enforced in code and in tests you can read and run without them:
+
+- the verified-quotation cascade — `services/api/app/generation/verification.py`
+- the egress firewall and its fail-closed re-scan — `services/gateway/app/main.py`,
+  `services/gateway/app/anonymization/scrubber.py`
+- the two P0 commitments as adversarial suites — `tests/fabrication_adversarial/`, `tests/safety_recall/`
+
+If access to the design records would change what you can do with this code, open an issue and say so.
 
 ## License
 
 **Open-source edition:** [AGPL-3.0-or-later](./LICENSE), © 2026 Tucuxi, Inc. AGPL's network-copyleft
 means anyone can read, run, and modify this code, but a commercial or hosted product built on it must
 either stay open under the AGPL or take a separate **commercial license**, available from Tucuxi, Inc.
-See [`NOTICE`](./NOTICE) and [ADR-0004](./docs/decisions/ADR-0004-licensing.md).
+See [`NOTICE`](./NOTICE). (The licensing rationale lives in ADR-0004, which is not published in this
+snapshot — see *What this public snapshot does not include* above.)
 
 
 ## Upgrading between releases of this repository
